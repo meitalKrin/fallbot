@@ -13,6 +13,29 @@ L_ANKLE, R_ANKLE = 15,16
 L_KNEE, R_KNEE = 13,14
 LYING_ANGLE = 45 #design choice: halfway between vertical and horizontal
 LYING_RATIO = 1.3 #measured: legs-only 0.73, lying around 1.95-2.03
+SAME_PERSON_OVERLAP = 0.6 #design choice: the amount of overlap for it to merge boxes
+
+def overlap_ratio(box_a, box_b):
+    """Returns overlap ratio between two boxes, 1.0 = smaller box fully inside the other box.
+       0.0 = there is no overlap and its 2 different people"""
+    ax1, ay1, ax2, ay2 = box_a
+    bx1, by1, bx2, by2 = box_b
+    #Rectangle of the intersection
+    ix1 = max(ax1, bx1)
+    iy1 = max(ay1, by1)
+    ix2 = min(ax2, bx2)
+    iy2 = min(ay2, by2)
+    #Height and width of the intersection
+    iw = max(0, ix2 - ix1)
+    ih = max(0,iy2 - iy1)
+    #The Surfaces
+    inter = iw * ih
+    area_a = (ax2 - ax1) * (ay2 - ay1)
+    area_b = (bx2 - bx1) * (by2 - by1)
+    #cutting divided  by the smaller areas
+    return inter / min(area_a, area_b)
+
+
 
 def pair_visible(kps_conf, a, b):
     """True if both keypoints a and b are above KP_CONF_MIN"""
@@ -37,6 +60,10 @@ def segment_angle(kps_xy, a1, a2, b1, b2):
     return math.degrees(math.atan2(dx,dy))
 
 
+
+assert overlap_ratio((0, 0, 100, 100), (20, 20, 40, 40)) == 1.0    # hand inside body
+assert overlap_ratio((0, 0, 10, 10), (50, 50, 60, 60)) == 0.0      # far apart
+assert overlap_ratio((0, 0, 10, 10), (5, 0, 15, 10)) == 0.5        # half overlap
 
 model = YOLO(MODEL_PATH)
 print("model loaded")
@@ -72,7 +99,18 @@ while True:
         kp_conf = result.keypoints.conf.tolist()
         kps_xy = result.keypoints.xy.tolist()
         boxes = result.boxes.xyxy.tolist()
+        confs = result.boxes.conf.tolist()
+        skip = set()
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                if overlap_ratio(boxes[i], boxes[j]) > SAME_PERSON_OVERLAP:
+                    if confs[i] < confs[j]:
+                        skip.add(i)
+                    else:
+                        skip.add(j)
         for i in range(len(kp_conf)):
+            if i in skip:
+                continue
             good_kps = sum(c >= KP_CONF_MIN for c in kp_conf[i])
             x1, y1, x2 , y2 = boxes[i]
             ratio = (x2-x1) / (y2-y1) # width / height of the box
@@ -100,7 +138,7 @@ while True:
                 posture = "lying" if ratio > LYING_RATIO else "standing"
             if posture == "lying":
                 cv2.rectangle(frame_out, (int(x1), int(y1)), (int(x2), int(y2)), (0, 0, 255), 3)
-                color = (0, 0, 255) if posture == "lying" else (0, 255, 0)
+            color = (0, 0, 255) if posture == "lying" else (0, 255, 0)
 
 
             angle_txt = f"{angle:.0f}" if angle is not None else "-"
