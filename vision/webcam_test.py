@@ -2,7 +2,8 @@ import sys
 import cv2
 import math
 from ultralytics import YOLO
-MODEL_PATH = "yolo26n-pose.pt" # Ultralytics pose model, nano size( smallest/fastest)
+from collections import deque
+MODEL_PATH = "yolo26n-pose_ncnn_model"  # NCNN export, imgsz 640 - fast on ARM (Pi)
 FRAME_WIDTH, FRAME_HEIGHT = 640, 480 #same as robot camera
 CAMERA_INDEX = 0
 KP_CONF_MIN = 0.3 # min confidence for a keypoint to be, valid was 0.5
@@ -14,6 +15,12 @@ L_KNEE, R_KNEE = 13,14
 LYING_ANGLE = 45 #design choice: halfway between vertical and horizontal
 LYING_RATIO = 1.3 #measured: legs-only 0.73, lying around 1.95-2.03
 SAME_PERSON_OVERLAP = 0.6 #design choice: the amount of overlap for it to merge boxes
+PRINT_EVERY = 30 #design choice: every 30 frames print
+SHOW = True #False on the robot without screen and drawing cost time
+
+LYING_WINDOW = 15 #design choice: frames to look back
+LYING_VOTES = 10 #design choice: how many of them must be "lying"
+
 
 def overlap_ratio(box_a, box_b):
     """Returns overlap ratio between two boxes, 1.0 = smaller box fully inside the other box.
@@ -76,11 +83,14 @@ if not cap.isOpened(): #in case it doesnt detect any camera
 cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
 
-#testing if rotating helps detect lying people
+#rotation when pausing to make sure the object is indeed a human lying on the floor
 ROTATIONS = [None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE]
 ROTATION_NAMES = ["0","90","270"]
 rot_idx = 0
 
+frame_count = 0
+was_lying = False
+history = deque(maxlen=LYING_WINDOW) #last N frames lying yes/no
 
 while True:
     ok,frame = cap.read()
@@ -91,10 +101,16 @@ while True:
         print(f"Wrong frame shape: {frame.shape}")
     if ROTATIONS[rot_idx] is not None:
         frame = cv2.rotate(frame, ROTATIONS[rot_idx])
+    lying_now = False
 
     result = model(frame,verbose=False)[0]
 
-    frame_out = result.plot()
+    frame_count += 1
+    if frame_count % PRINT_EVERY == 0:
+        print (f" {result.speed}, camera rotation: {rot_idx}")
+
+    if SHOW:
+        frame_out = result.plot()
     if result.keypoints is not None and result.keypoints.conf is not None: #if person detected
         kp_conf = result.keypoints.conf.tolist()
         kps_xy = result.keypoints.xy.tolist()
@@ -136,34 +152,47 @@ while True:
                 posture = "lying" if angle > LYING_ANGLE else "standing"
             else:
                 posture = "lying" if ratio > LYING_RATIO else "standing"
-            if posture == "lying":
-                cv2.rectangle(frame_out, (int(x1), int(y1)), (int(x2), int(y2)), (0, 0, 255), 3)
-            color = (0, 0, 255) if posture == "lying" else (0, 255, 0)
+            if SHOW:
+                if posture == "lying":
+                    cv2.rectangle(frame_out, (int(x1), int(y1)), (int(x2), int(y2)), (0, 0, 255), 3)
+                color = (0, 0, 255) if posture == "lying" else (0, 255, 0)
+            if posture == "lying": #print for pi terminal
+                lying_now = True
+
+
+
 
 
             angle_txt = f"{angle:.0f}" if angle is not None else "-"
+
             line1 = f"kps {good_kps}/17 ratio {ratio:.2f} angle {angle_txt} ({seg}) | {posture}"
-            line2 = f"sh {shoulders:d} | hip {hips:d} | ankle {ankle:d} | knee {knee:d}"
-            cv2.putText(frame_out,line1, (int(x1)+10, int(y1)+40),
-                        cv2.FONT_HERSHEY_SIMPLEX,0.6, (color), 2)
-            cv2.putText(frame_out,line2, (int(x1), int(y2) - 10),
-                        cv2.FONT_HERSHEY_SIMPLEX,0.6, (color), 2)
+            #line2 = f"sh {shoulders:d} | hip {hips:d} | ankle {ankle:d} | knee {knee:d}"
+            if SHOW:
+                cv2.putText(frame_out,line1, (int(x1)+10, int(y1)+40),
+                            cv2.FONT_HERSHEY_SIMPLEX,0.6, (color), 2)
+                #cv2.putText(frame_out,line2, (int(x1), int(y2) - 10),
+                            #cv2.FONT_HERSHEY_SIMPLEX,0.6, (color), 2)
+    history.append(lying_now)
+    stable_lying = sum(history) >= LYING_VOTES
+    if stable_lying and not was_lying:
+        print("lying detected")
+    elif not stable_lying and was_lying:
+        print("no one lying")
+    was_lying = stable_lying
 
-
-
-    cv2.putText(frame_out, f"rot {ROTATION_NAMES[rot_idx]}", (10,30),
-                cv2.FONT_HERSHEY_COMPLEX,0.6, (0,255,0), 2)
-    cv2.imshow("webcam_test", frame_out)
-    key = cv2.waitKey(1) &0xFF
-    if key == ord('q'):
-        break
-    if key == ord('r'):
-        rot_idx = (rot_idx + 1) % len(ROTATIONS)
-
-
+    if SHOW:
+        cv2.putText(frame_out, f"rot {ROTATION_NAMES[rot_idx]}", (10,30),
+                    cv2.FONT_HERSHEY_COMPLEX,0.6, (0,255,0), 2)
+        cv2.imshow("webcam_test", frame_out)
+        key = cv2.waitKey(1) &0xFF
+        if key == ord('q'):
+            break
+        if key == ord('r'):
+            rot_idx = (rot_idx + 1) % len(ROTATIONS)
 
 cap.release()
-cv2.destroyAllWindows()
+if SHOW:
+    cv2.destroyAllWindows()
 
 
 
