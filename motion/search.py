@@ -67,8 +67,11 @@ def turn_in_place(target_id):
     return  "need_turn"
 HALF_TURN = 180    
 
-def search_360(target_id):
+def search_360(target_id, after_turn=None):
     """Find the marker anywhere around: scan; if not found, turn ~180 deg and scan again.
+    after_turn: optional function called right after the 180 deg turn, while the robot is
+    still and facing a part of the room it hasn't looked at (patrol passes a people scan).
+    Like a callback / function pointer in C: search.py doesn't need to know about people.
     Returns the same statuses as turn_in_place."""
     turn = turn_in_place(target_id)
     if turn != "not_found":
@@ -76,6 +79,8 @@ def search_360(target_id):
     pairs = round(HALF_TURN / DEG_PER_PAIR["L"])     # 180/32 = 5.6 -> 6 pairs
     print(f"[search] marker {target_id} not around - turning ~180 deg ({pairs} pairs left)")
     n_point_pairs(pairs, STEP_T, -1)
+    if after_turn is not None:
+        after_turn()
     return turn_in_place(target_id)
 
 if __name__ == "__main__":
