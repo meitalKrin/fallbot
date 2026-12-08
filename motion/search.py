@@ -65,7 +65,7 @@ def turn_in_place(target_id):
         pairs = max(1, round(abs(bearing) / DEG_PER_PAIR[side]))
         n_point_pairs(pairs, STEP_T, direction)
     return  "need_turn"
-HALF_TURN = 180    # deg: with the +-117 deg scan, two scans cover 360
+HALF_TURN = 180    
 
 def search_360(target_id):
     """Find the marker anywhere around: scan; if not found, turn ~180 deg and scan again.
