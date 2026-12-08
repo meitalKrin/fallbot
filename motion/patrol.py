@@ -1,9 +1,9 @@
 import time
 from drive_hybrid import approach, px, cam, SPEED   # the import runs the hardware init once
-from search import turn_in_place
-from search import turn_in_place, search_360
+from search import search_360
+from person import scan_for_person, handle_fallen_person
 ROUTE = [0, 1, 2]           # marker ids in visiting order
-STATION_PAUSE = 2.0         # s to wait at each station (people scan goes here later)
+STATION_PAUSE = 2.0         # s to wait at each station before the people scan
 BACK_OFF_T = 1.0            # s reversing away from the marker before turning
 OBSTACLE_WAIT = 3.0         # s to wait before retrying after an obstacle
 MAX_OBSTACLE_TRIES = 3      # obstacles in a row on the same leg -> "stuck"
@@ -39,6 +39,15 @@ def patrol():
             obstacle_tries = 0
             lost_tries = 0
             time.sleep(STATION_PAUSE)
+
+            # people scan at the station: robot is still, facing the station marker
+            bearing = scan_for_person()
+            if bearing is not None:
+                print(f"[patrol] lying person at station {target}, bearing {bearing:+.0f} deg")
+                person_result, check = handle_fallen_person(bearing)   # goes there and undoes the moves
+                print(f"[patrol] person branch: approach={person_result} check={check} - back on patrol")
+                # undo brings us back (roughly) to the station; back_off + search_360 re-anchor us
+
             back_off()
             i = (i + 1) % len(ROUTE)       # next station (wraps 2 -> 0)
             if i == 0:
