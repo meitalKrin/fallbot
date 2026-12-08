@@ -3,9 +3,10 @@ Called from patrol() at a station (later: from main.py's state machine).
 
 Rule: EVERY wheel move after the person is seen goes through move_log,
 otherwise undo_moves() can't bring the robot back.
-Approach is pulse-and-look: every "close enough?" check is from a still frame
-(the camera head tilts while driving - 8 Dec). All knobs live in config.py.
+Approach is pulse-and-look: the camera steers (keeps the person centred), the
+ultrasonic decides when to stop (STOP_US_CM). All knobs live in config.py.
 """
+import statistics
 import time
 import numpy as np
 from drive_hybrid import px, cam, SPEED, SETTLE, FRAME_CX, KP, MAX_STEER, PULSE, obstacle_confirmed
@@ -13,7 +14,7 @@ from search import PAN_ANGLES, PAN_SETTLE, PAN_SIGN, frame_angle, STEP_T, DEG_PE
 from vision_stub import detect_person          # later: from vision import detect_person
 from move_log import logged_drive, undo_moves
 from wellbeing import wellbeing_check
-from config import STOP_Y2, LYING_LOOKS, LYING_VOTES, LOST_PERSON, MAX_PULSES
+from config import STOP_US_CM, US_READS, CENTER_TOL_PX, LYING_LOOKS, LYING_VOTES, LOST_PERSON, MAX_PULSES
 
 
 # ================= seeing =================
@@ -24,9 +25,24 @@ def grab_frame():
     return cam.capture_array()
 
 
+def us_distance():
+    """Median of US_READS ultrasonic readings, cm, or None if none was valid.
+    robot_hat returns -1 (timeout, nothing within ~3.4 m) or -2 (error) for a bad reading."""
+    ds = []
+    for _ in range(US_READS):
+        d = px.ultrasonic.read()
+        if d > 0:
+            ds.append(d)
+        time.sleep(0.02)
+    return statistics.median(ds) if ds else None
+
+
 def close_enough(p):
-    """True when the person's box bottom reached STOP_Y2 (see config.py)."""
-    return p["box"][3] >= STOP_Y2
+    """Arrived = person in the middle of the image (so the ultrasonic points at them)
+    AND the ultrasonic reads <= STOP_US_CM. Returns (arrived, d) - d for the log."""
+    centered = abs(p["cx"] - FRAME_CX) <= CENTER_TOL_PX
+    d = us_distance()
+    return (centered and d is not None and d <= STOP_US_CM), d
 
 
 def steer_for(cx):
@@ -98,10 +114,10 @@ def approach_pulse(log):
                 return "lost"
             continue
         lost = 0
-        y2 = p["box"][3]
-        print(f"[pulse-p] cx={p['cx']:.0f} y2={y2:.0f} (stop at {STOP_Y2})")
-        if close_enough(p):
-            print(f"[pulse-p] ARRIVED y2={y2:.0f}")
+        arrived, d = close_enough(p)
+        print(f"[pulse-p] cx={p['cx']:.0f} us={'-' if d is None else f'{d:.0f}'}cm (stop at {STOP_US_CM})")
+        if arrived:
+            print(f"[pulse-p] ARRIVED us={d:.0f}cm")
             return "arrived"
         if obstacle_confirmed():
             print("[pulse-p] obstacle")

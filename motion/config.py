@@ -3,13 +3,14 @@ Plain numbers you set by trying on the robot - no formulas behind them.
 How to find each one is written next to it.
 """
 
-# ---------- when to stop next to the person ----------
-# y2 = bottom edge of the person's box in the image (px, grows DOWN, 0..479).
-# The closer the robot, the lower the box -> the bigger y2.
-# HOW TO SET: robot still, target on the floor where you want the robot to stop
-# (e.g. 120 cm from the lens), run `python3 vision_stub.py`, read box[3] -> put it here.
-# Stops too far -> raise it. Stops too close -> lower it.
-STOP_Y2 = 334              # 8 Dec, marker 9: 337 at 100 cm, 324 at 200 cm
+# ---------- when to stop next to the person: ULTRASONIC ----------
+# The camera only steers (keeps the person in the middle); the ultrasonic decides
+# "close enough". It measures distance directly - no camera tilt, no calibration.
+# HOW TO SET: just the distance you want, in cm. Stops too far/close -> change it.
+STOP_US_CM = 120           # stop when the ultrasonic reads <= this (design: 1-1.5 m)
+US_READS = 5               # readings per check; the median ignores a single spike
+CENTER_TOL_PX = 60         # person's cx must be within +-this of the image centre (320),
+                           # so the ultrasonic (pointing straight ahead) is aimed at the person
 
 # ---------- seeing ----------
 LYING_LOOKS = 5            # still frames per "is someone lying there?" check

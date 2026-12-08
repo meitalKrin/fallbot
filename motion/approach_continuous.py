@@ -43,8 +43,9 @@ def approach_continuous(log):
         if p is None:
             print(f"[cont-p] stationary look: nobody (restart {restart})")
             return "lost"
-        if close_enough(p):
-            print(f"[cont-p] ARRIVED (stationary) y2={p['box'][3]:.0f}")
+        arrived, d = close_enough(p)
+        if arrived:
+            print(f"[cont-p] ARRIVED (stationary) us={d:.0f}cm")
             return "arrived"
         if obstacle_confirmed():
             return "obstacle"
@@ -79,9 +80,10 @@ def approach_continuous(log):
             print(f"[cont-p] cx={p['cx']:.0f} y2={p['box'][3]:.0f} "
                   f"dt={dt_ms:.0f}ms")
 
-            if close_enough(p):
+            arrived, d = close_enough(p)
+            if arrived:
                 stop_logged(log)
-                print(f"[cont-p] ARRIVED y2={p['box'][3]:.0f}")
+                print(f"[cont-p] ARRIVED us={d:.0f}cm")
                 return "arrived"
 
             d = px.ultrasonic.read()        # moving -> one reading is enough (like approach())
