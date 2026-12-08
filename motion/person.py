@@ -21,9 +21,10 @@ from vision_stub import detect_person          # later: from vision import detec
 # ---------- settings ----------
 APPROACH_MODE = "continuous"   # "continuous" or "pulse" - switch to compare
 
-CAM_H_CM = 17.0      # MEASURE: lens height above the floor, cm (floor_distance depends on it)
+CAM_H_CM = 4.6      # MEASURE: lens height above the floor, cm (floor_distance depends on it)
 F_PX = 583           # focal length, px (same as search.py)
-FRAME_CY = 240       # 480 / 2
+FRAME_CY = 310
+    # 480 / 2
 STOP_CM = 120        # design: stop 1-1.5 m from the person (microphone, not blocking)
 
 LYING_LOOKS = 5      # stationary frames per confirmation
