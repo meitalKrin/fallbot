@@ -35,11 +35,11 @@ def overlap_ratio(box_a, box_b):
     #Height and width of the intersection
     iw = max(0, ix2 - ix1)
     ih = max(0,iy2 - iy1)
-    #The Surfaces
+    #The areas
     inter = iw * ih
     area_a = (ax2 - ax1) * (ay2 - ay1)
     area_b = (bx2 - bx1) * (by2 - by1)
-    #cutting divided  by the smaller areas
+    #intersection divided  by the smaller areas
     return inter / min(area_a, area_b)
 
 
@@ -158,10 +158,6 @@ while True:
                 color = (0, 0, 255) if posture == "lying" else (0, 255, 0)
             if posture == "lying": #print for pi terminal
                 lying_now = True
-
-
-
-
 
             angle_txt = f"{angle:.0f}" if angle is not None else "-"
 
