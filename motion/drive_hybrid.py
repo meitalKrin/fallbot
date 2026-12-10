@@ -1,4 +1,5 @@
 ##imports
+import sys                        # command-line args (target id)
 import time                       # sleep, timing pulses
 import cv2                        # ArUco detection, grayscale conversion
 import numpy as np                # math
@@ -176,8 +177,9 @@ def approach(target_id):
 
 
 if __name__ == "__main__":
+    target = int(sys.argv[1]) if len(sys.argv) > 1 else 0   # python drive_hybrid.py 2 -> marker 2
     try:
-        result = approach(TARGET_ID)
+        result = approach(target)
         print("result:", result)
     finally:
         px.stop()

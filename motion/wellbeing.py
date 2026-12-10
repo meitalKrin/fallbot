@@ -1,4 +1,4 @@
-#import time
+import time
 from config import ANSWER_WAIT, RECHECK_EVERY, GET_UP_LIMIT, REASSURE_EVERY
 from speech_stub import ask, listen, alert, confirmed_ok   # later: Amit's module
 
