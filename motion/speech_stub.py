@@ -1,8 +1,4 @@
-"""Speech + alert STUBS - Amit's side. Same functions his real module will provide;
-swap the import in wellbeing.py when his code is ready:
-    from speech_stub import ask, listen, alert, confirmed_ok
-"""
-
+## בדיקות
 
 def ask(text):
     print(f"[say] {text}")

@@ -5,17 +5,9 @@ import numpy as np                # math
 from picamera2 import Picamera2   # the camera
 from picarx import Picarx         # motors, steer
 
-##constants
-## DICT_4X4_50 4×4 bits the “dictionary” used to generate the markers.
-STOP_SIDE =  120 ## 53 cm from target
-TARGET_ID = 0   # marker for the standalone test (patrol will pass ROUTE[i])
-MAX_STEER = 30 ##max angle from the the actual source code from the library of picar
-KP = 0.08
-SPEED = 10 ## after defrent speed tests
-OBSTACLE_CM = 25 ## from the ultrasonic analysis
-PULSE = 0.4
-SETTLE = 0.2 ## time for the camera head to stop swaying after the robot stops
-FRAME_CX = 320 ## 640/2, image center (camera runs at 640x480)
+##constants: all in config.py
+from config import (STOP_SIDE, MAX_STEER, KP, SPEED, OBSTACLE_CM, PULSE, SETTLE,
+                    FRAME_CX, LOST_PULSE, LOST_CONT, NEAR_SIDE, FAR_SIDE)
 
 ##hardware  init
 px = Picarx()
@@ -23,7 +15,7 @@ px = Picarx()
 px.set_cam_pan_angle(0)
 px.set_cam_tilt_angle(0)
 px.set_dir_servo_angle(0)
-##
+##turn on camra
 cam = Picamera2()
 cam.configure(
     cam.create_preview_configuration(
@@ -43,6 +35,9 @@ det = cv2.aruco.ArucoDetector(
     cv2.aruco.DetectorParameters()) ## ArucoDetector to control the behavior and thresholds of ArUco marker
 
 ##functions
+
+
+##return marker corners
 def find_marker(gray, target_id):  # return corners (4x2) of the marker with this id, or None
     corners, marker_ids, _ = det.detectMarkers(gray)  # returns 3 values: corners, ids, rejected
     if marker_ids is None:                             # no markers in frame at all
@@ -52,40 +47,35 @@ def find_marker(gray, target_id):  # return corners (4x2) of the marker with thi
             return corners[k][0]
     return None
 
-def measure(m):##where is it and how far?
+##calc side ( distance from marker)
+def measure(m):
     cx = m[:, 0].mean()
     side = np.mean([np.linalg.norm(m[k] - m[(k + 1) % 4]) for k in range(4)]) ##mean size or  the side of the marker
     return cx, side
-
+##alighn the car to the marker
 def steer_towards(cx):
     steer = float(np.clip(KP * (cx - FRAME_CX), -MAX_STEER, MAX_STEER))##math with claude in the documntion
     px.set_dir_servo_angle(steer)
     return steer
-
-def look_stationary(target_id):  # robot must already be stopped: wait for settle, drop one stale frame, return marker corners (4x2) or None
+## robot must already be stopped: wait for settle, drop one stale frame, return marker corners (4x2) or None USED IN PULSE
+def look_stationary(target_id):  
     time.sleep(SETTLE)
     cam.capture_array()
     gray = cv2.cvtColor(cam.capture_array(), cv2.COLOR_BGR2GRAY)
     return find_marker(gray, target_id)
 
-def obstacle_confirmed(): ## run  2 times to chekc for an obstical  (the ultrasonic sometimes gives a “jumping” reading that isn’t real in the decomtion )
+def obstacle_confirmed(): ## run  2 times to check for an obstical  (the ultrasonic sometimes gives a “jumping” reading that isn’t real in the math doc )
     hits = 0
     for _ in range(2):
         d = px.ultrasonic.read()
         hits += (0 < d < OBSTACLE_CM)
         time.sleep(0.02)
     return hits == 2
-
+## lowers the camera shake
 def soft_start():
     for s in range(0, SPEED + 1, 2):
         px.forward(s); time.sleep(0.05)
 
-
-LOST_PULSE = 3    # misses allowed in pulse mode
-LOST_CONT  = 15   # misses allowed in continuous mode
-NEAR_SIDE  = 38   # switch pulse → continuous  approx 168 cm from target
-FAR_SIDE   = 30   # switch continuous → pulse approx 209 cm from target
-assert FAR_SIDE < NEAR_SIDE < STOP_SIDE, "thresholds out of order"
 
 def approach(target_id):
     """Drive to marker target_id. Returns "arrived", "lost" or "obstacle"."""
@@ -137,7 +127,7 @@ def approach(target_id):
             px.stop()
 
         ## CONTINUOUS MODE
-        else:
+        else: ## __ code made by claude__ ##
             # loop time measurement
             now = time.monotonic()
             dt_ms = (now - t_prev) * 1000 if t_prev is not None else 0.0

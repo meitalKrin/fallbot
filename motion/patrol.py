@@ -1,25 +1,18 @@
 import time
-from drive_hybrid import approach, px, cam, SPEED   # the import runs the hardware init once
+from drive_hybrid import approach, px, cam   # the import runs the hardware init once
 from search import search_360
 from person import scan_for_person, handle_fallen_person
-ROUTE = [0, 1, 2]           # marker ids in visiting order
-STATION_PAUSE = 2.0         # s to wait at each station before the people scan
-BACK_OFF_T = 1.0            # s reversing away from the marker before turning
-OBSTACLE_WAIT = 3.0         # s to wait before retrying after an obstacle
-MAX_OBSTACLE_TRIES = 3      # obstacles in a row on the same leg -> "stuck"
-MAX_LAPS = 2                # full laps of ROUTE before returning "done"
-MAX_LOST_TRIES = 2
-
+from config import (SPEED, ROUTE, STATION_PAUSE, BACK_OFF_T, OBSTACLE_WAIT, MAX_OBSTACLE_TRIES,
+                    MAX_LAPS, MAX_LOST_TRIES)
+# move back to increse view spread
 def back_off():
-    """Reverse straight for BACK_OFF_T seconds, then stop."""
     px.set_dir_servo_angle(0)   # straight wheels so we reverse in a line
     px.backward(SPEED)
     time.sleep(BACK_OFF_T)
     px.stop()
 
-
+#check for a person in every marker
 def people_check(where):
-    """Robot is still: look around for a lying person; if found, handle it and come back."""
     bearing = scan_for_person()
     if bearing is not None:
         print(f"[patrol] lying person {where}, bearing {bearing:+.0f} deg")
@@ -28,7 +21,6 @@ def people_check(where):
 
 
 def patrol():
-    """Drive along ROUTE. Returns "done", "lost" or "stuck". Motors are stopped on return."""
     i = 0
     laps = 0
     obstacle_tries = 0

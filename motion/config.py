@@ -1,26 +1,65 @@
-"""All knobs of the fallen-person branch, in one place.
-Plain numbers you set by trying on the robot - no formulas behind them.
-How to find each one is written next to it.
-"""
 
-# ---------- when to stop next to the person: ULTRASONIC ----------
-# The camera only steers (keeps the person in the middle); the ultrasonic decides
-# "close enough". It measures distance directly - no camera tilt, no calibration.
-# HOW TO SET: just the distance you want, in cm. Stops too far/close -> change it.
+
+# camera / image 
+FRAME_CX = 320 #  image center 
+FRAME_W    = 640                 # image width in pixels
+CAM_FOV    = 62                  # horizontal field of view in degrees (measured irl)
+DEG_PER_PX = CAM_FOV / FRAME_W   # ~0.1 deg per pixel                         
+
+# drive in pulse and in continuous (drive_hybrid.py)
+## DICT_4X4_50 4x4 bits the "dictionary" used to generate the markers.
+STOP_SIDE =  120 # stop from target
+MAX_STEER = 30 #max angle from the the actual source code from the library of picar
+KP = 0.08 #deg per pixel
+SPEED = 10 # set speed
+OBSTACLE_CM = 25 #  ultrasonic stop
+PULSE = 0.4 # how long the pulse is in sec
+SETTLE = 0.2 # time for the camera head to stop swaying after the robot stops
+
+LOST_PULSE = 3    # misses allowed in pulse mode
+LOST_CONT  = 15   # misses allowed in continuous mode
+NEAR_SIDE  = 38   # switch pulse to continuous  
+FAR_SIDE   = 30   # switch continuous to pulse 
+assert FAR_SIDE < NEAR_SIDE < STOP_SIDE, "thresholds out of order" #stop bugs
+
+#  looking around and turning (search.py) 
+PAN_ANGLES = [0, -45, 45, -90, 90] #search angel arr
+PAN_SETTLE = 0.3 # wait before camera move
+SERVO_REVERSED = False   # True if px.set_cam_pan_angle(30) turns the camera LEFT
+STEP_T = 0.3                                 # how long to run moter
+DEG_PER_PAIR = {"L": 32.0, "R": 26.6}    # servo is un alighned
+TURN_TOL = 25                            # if in 25 deg return aligned if not unaligned
+MAX_TURN_TRIES = 4
+PAUSE = 0.15                        #pause after every drive
+HALF_TURN = 180    #  with the +-117 deg scan, two scans cover 360
+
+# patrol (patrol.py)
+ROUTE = [0, 1, 2]           # marker ids in visiting order
+STATION_PAUSE = 2.0         # wait at each station before the people scan
+BACK_OFF_T = 1.0            # reversing away from the marker before turning
+OBSTACLE_WAIT = 3.0         # wait before retrying after an obstacle
+MAX_OBSTACLE_TRIES = 3      # fail obstacles in a row  = "stuck"
+MAX_LAPS = 2                # רק לבדיקות
+MAX_LOST_TRIES = 2
+
+#fallen person (person.py) 
+PERSON_ID = 9              #רק לבדיקות
+
+#  person: when to stop next to the person: ULTRASONIC 
 STOP_US_CM = 120           # stop when the ultrasonic reads <= this (design: 1-1.5 m)
-US_READS = 5               # readings per check; the median ignores a single spike
-CENTER_TOL_PX = 60         # person's cx must be within +-this of the image centre (320),
-                           # so the ultrasonic (pointing straight ahead) is aimed at the person
-
-# ---------- seeing ----------
+US_READS = 5               # checks the median ignores a single spike
+CENTER_TOL_PX = 60         # person cx must be within +-this of the image centre (320)
+                           
+## רק בדיקות כרגע
+#  person seeing רק בדיקות
 LYING_LOOKS = 5            # still frames per "is someone lying there?" check
 LYING_VOTES = 3            # of them must say lying
 
-# ---------- approach (pulse-and-look) ----------
-LOST_PERSON = 3            # misses in a row -> give up ("lost")
-MAX_PULSES = 25            # safety cap: ~9 cm per pulse -> ~2.3 m max
+#  person approach (pulse-and-look)
+LOST_PERSON = 3            # misses in a row give up ("lost")
+MAX_PULSES = 25            # safety cap ~9 cm per pulse 2.3 m max
 
-# ---------- wellbeing timers (s) ----------
+# wellbeing (wellbeing.py), seconds
 FAST_TEST = True           # True: every timer below / 10, for testing at the desk
 ANSWER_WAIT = 10           # wait for "are you ok?" answer
 RECHECK_EVERY = 30         # person said ok but still lying: ask again every
@@ -31,3 +70,4 @@ if FAST_TEST:
     RECHECK_EVERY /= 10
     GET_UP_LIMIT /= 10
     REASSURE_EVERY /= 10
+
