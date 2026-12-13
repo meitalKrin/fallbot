@@ -63,7 +63,7 @@ try:
             x1, y1, x2, y2 = [int(v) for v in p["box"]]
             color = (0, 0, 255) if p["lying"] else (0, 255, 0)  # BGR: red if lying, green if not
             cv2.rectangle(ann, (x1, y1), (x2, y2), color, 3)
-            text = f"lying={p['lying']} conf={p['conf']:.2f} seg={p['seg']} people={p['people']}"
+            text = f"lying={p['lying']} conf={p['conf']:.2f} kps={p['kps']} seg={p['seg']} people={p['people']}"
             cv2.putText(ann, text, (x1 + 5, y1 + 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
         cv2.putText(ann, f"{ms:.0f} ms", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
         ann_out.write(ann)

@@ -107,6 +107,7 @@ def detect_person(frame):
                   "box": (float(x1),float(y1),float(x2),float(y2)),
                   "lying":posture == "lying",
                   "conf":float(confs[i]),
+                  "kps": sum(c >= KP_CONF_MIN for c in kp_conf[i]),
                   "seg": seg}
         if best is None:
             best = person
