@@ -118,6 +118,7 @@ def detect_person(frame):
 
 if __name__ == "__main__":
     import time
+    import cv2
     WEBCAM_INDEX = 0  # USB webcam index
     try:
         from picamera2 import Picamera2
@@ -132,12 +133,13 @@ if __name__ == "__main__":
         )
         cam.start()
         time.sleep(2)  # Allow camera to warm up
-        grab = cam.capture_array
+        def grab():
+            # Pi camera gives R,G,B here (seen: blue skin in the video) - OpenCV/YOLO expect B,G,R
+            return cv2.cvtColor(cam.capture_array(), cv2.COLOR_RGB2BGR)
         close = cam.stop
         print("using Pi camera")
     except Exception as e:
         print(f"Pi camera not avaliable ({e}) trying to use connected webcam")
-        import cv2
         cap = cv2.VideoCapture(WEBCAM_INDEX)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)

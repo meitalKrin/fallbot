@@ -230,3 +230,4 @@ __marimo__/
 *.pt
 *_ncnn_model/
 .idea/
+vision/debug/
