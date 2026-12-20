@@ -231,3 +231,4 @@ __marimo__/
 *_ncnn_model/
 .idea/
 vision/debug/
+vision/voice_test.py
