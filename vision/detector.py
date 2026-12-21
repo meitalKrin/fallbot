@@ -81,6 +81,7 @@ def detect_person(frame):
                     skip.add(j)
     best = None
     people = 0
+    everyone = []  # every person found (for callers that pick by their own rule, e.g. biggest box)
     for i in range(len(kp_conf)):
         if i in skip:
             continue
@@ -118,6 +119,7 @@ def detect_person(frame):
                   "conf": float(confs[i]),
                   "kps": kps,
                   "seg": seg}
+        everyone.append(person)
         if best is None:
             best = person
         elif (person["lying"] and not best["lying"]) or (
@@ -125,6 +127,7 @@ def detect_person(frame):
             best = person
     if best is not None:
         best["people"] = people
+        best["all"] = [dict(q) for q in everyone]  # copies, so best does not contain itself
     return best
 
 

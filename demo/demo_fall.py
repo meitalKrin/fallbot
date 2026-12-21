@@ -68,30 +68,67 @@ def unrotate_box(box, rot):
     return box
 
 
+EDGE_PX = 8          # a box this close to the left/right frame edge is cut off by the edge
+
+
+def to_real(q, rot):
+    """One detected person in a rotated image -> normal camera coordinates + real-world lying flag."""
+    if rot != 0:
+        q["box"] = unrotate_box(q["box"], rot)
+        q["cx"] = (q["box"][0] + q["box"][2]) / 2
+        q["lying"] = not q["lying"]       # upright in a 90-degree image = lying in the real world
+    q["rot"] = rot
+    return q
+
+
+def box_area(q):
+    x1, y1, x2, y2 = q["box"]
+    return (x2 - x1) * (y2 - y1)
+
+
+def aim_x(q):
+    """Where to steer (x pixel). Normally the box centre, like Meital's marker cx.
+    If the box is cut by ONE side edge (e.g. only legs visible at the side),
+    the rest of the body is beyond that edge -> aim at that edge, not at the legs."""
+    x1, _, x2, _ = q["box"]
+    left, right = x1 <= EDGE_PX, x2 >= FRAME_W - EDGE_PX
+    if left and not right:
+        return x1
+    if right and not left:
+        return x2
+    return q["cx"]
+
+
 def detect_bgr(frame, rot=0):
     """Run Amit's detect_person on the frame rotated by ROTATIONS[rot].
-    Returns the person in NORMAL camera coordinates with a REAL-world "lying" flag, or None."""
+    Returns the BIGGEST person box in NORMAL camera coordinates with a REAL-world "lying"
+    flag and an "aim" x for steering, or None."""
     # same conversion as Amit's detector.py / pi_debug.py: Pi camera array is R,G,B, YOLO wants B,G,R
     bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
     img = bgr if ROTATIONS[rot] is None else cv2.rotate(bgr, ROTATIONS[rot])
     t = time.perf_counter()
-    p = yolo_detect(img)
+    best = yolo_detect(img)
     ms = (time.perf_counter() - t) * 1000
 
-    if p is not None and rot != 0:
-        p["box"] = unrotate_box(p["box"], rot)
-        p["cx"] = (p["box"][0] + p["box"][2]) / 2
-        p["lying"] = not p["lying"]       # upright in a 90-degree image = lying in the real world
+    everyone = [] if best is None else [to_real(q, rot) for q in best.get("all", [best])]
+    p = max(everyone, key=box_area) if everyone else None    # biggest box = closest / most of the body
     if p is not None:
-        p["rot"] = rot
+        p["people"] = best["people"]
+        p["aim"] = aim_x(p)
 
     ann = bgr.copy()                      # always record in the normal orientation
+    for q in everyone:                    # the boxes NOT picked, in grey
+        if q is not p:
+            x1, y1, x2, y2 = [int(v) for v in q["box"]]
+            cv2.rectangle(ann, (x1, y1), (x2, y2), (160, 160, 160), 1)
     if p is not None:
         x1, y1, x2, y2 = [int(v) for v in p["box"]]
         color = (0, 0, 255) if p["lying"] else (0, 255, 0)      # BGR: red = lying, green = not
         cv2.rectangle(ann, (x1, y1), (x2, y2), color, 3)
         cv2.putText(ann, f"lying={p['lying']} conf={p['conf']:.2f}", (x1 + 5, y1 + 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+        ax = int(p["aim"])                # yellow line = where the robot steers to
+        cv2.line(ann, (ax, 0), (ax, FRAME_H - 1), (0, 255, 255), 2)
     cv2.putText(ann, f"rot {ROTATION_NAMES[rot]}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
     cv2.line(ann, (320, 0), (320, 479), (255, 255, 255), 1)    # image centre (FRAME_CX)
     video.write(ann)
@@ -100,7 +137,8 @@ def detect_bgr(frame, rot=0):
         print(f"  [yolo rot={ROTATION_NAMES[rot]}] {ms:.0f} ms  nobody")
     else:
         print(f"  [yolo rot={ROTATION_NAMES[rot]}] {ms:.0f} ms  lying={p['lying']} conf={p['conf']:.2f} "
-              f"kps={p['kps']} seg={p['seg']} cx={p['cx']:.0f} people={p['people']}")
+              f"kps={p['kps']} seg={p['seg']} cx={p['cx']:.0f} aim={p['aim']:.0f} "
+              f"area={box_area(p):.0f} people={p['people']}")
     return p
 
 
@@ -141,7 +179,7 @@ def scan_any_box():
             if p is None:
                 print(f"[demo-scan] pan={pan:+d}: nobody")
                 continue
-            bearing = pan + frame_angle(p["cx"])
+            bearing = pan + frame_angle(p["aim"])
             print(f"[demo-scan] pan={pan:+d}: person (lying={p['lying']}) cx={p['cx']:.0f} "
                   f"-> bearing {bearing:+.1f} deg")
             return bearing
@@ -194,13 +232,13 @@ def approach_person(log):
         d = person.us_distance()
         x1, _, x2, _ = p["box"]
         arrived = x1 <= person.FRAME_CX <= x2 and d is not None and d <= STOP_US_CM
-        print(f"[demo-approach] cx={p['cx']:.0f} lying={p['lying']} "
+        print(f"[demo-approach] cx={p['cx']:.0f} aim={p['aim']:.0f} lying={p['lying']} "
               f"us={'-' if d is None else f'{d:.0f}'}cm (stop at {STOP_US_CM})")
         if arrived:
             return "arrived"
         if obstacle_confirmed():          # checked before any motor command
             return "obstacle"
-        logged_drive(log, SPEED, person.steer_for(p["cx"]), PULSE)
+        logged_drive(log, SPEED, person.steer_for(p["aim"]), PULSE)   # Meital: KP * (x - 320), capped
     return "max_pulses"
 
 
