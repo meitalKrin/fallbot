@@ -18,9 +18,9 @@ Rotation rule: in a 90-degree rotated image a lying person looks upright, so the
 detector's lying/standing answer is flipped. Boxes are mapped back to the normal 640x480
 camera coordinates, so steering / "centered" / bearing always use the real image.
 
-Run on the robot:
+Run on the robot (sudo: the speaker amp only turns on as root; venv python: YOLO lives there):
   cd ~/fallbot/motion
-  python3 ../demo/demo_fall.py
+  sudo ~/venv-vision/bin/python3 ../demo/demo_fall.py
 """
 import sys
 import time
@@ -221,32 +221,30 @@ def still_lying():
 
 
 # TEMPORARY: play the recorded question through the robot HAT speaker
-ASK_AUDIO = ROOT / "audio" / "ask_moti.mp3"
+# tested on the robot: pygame stays silent, aplay works; the amp needs robot_hat's enable_speaker (run with sudo)
+ASK_AUDIO = ROOT / "audio" / "ask_moti.wav"
+ASK_AUDIO_MP3 = ROOT / "audio" / "ask_moti.mp3"
 
 
-def play_audio(path):
-    """Play an mp3 on the robot HAT speaker and wait until it ends.
+def play_audio(path, mp3=None):
+    """Play a wav on the robot HAT speaker with aplay (waits until it ends).
+    If the wav is missing but the mp3 exists, converts it once with ffmpeg.
     Never crashes the demo: on any error it just prints and continues."""
+    import subprocess
     try:
-        try:
-            from robot_hat.utils import enable_speaker   # HAT speaker amp is off until enabled
-            enable_speaker()
-        except ImportError:
-            pass                          # older robot_hat: speaker already on
-        import pygame
-        if not pygame.mixer.get_init():
-            pygame.mixer.init()
-        pygame.mixer.music.load(str(path))
-        pygame.mixer.music.play()
-        while pygame.mixer.music.get_busy():
-            time.sleep(0.1)
+        if not path.exists() and mp3 is not None and mp3.exists():
+            print(f"[audio] converting {mp3.name} -> {path.name}")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(mp3), str(path)], check=True)
+        from robot_hat.device import enable_speaker         # HAT speaker amp is off until enabled
+        enable_speaker()
+        subprocess.run(["aplay", "-q", str(path)], check=True)
     except Exception as e:
         print(f"[audio] could not play {path.name}: {e}")
 
 
 def ask_once():
     ask("Are you okay? (yes/no)")
-    play_audio(ASK_AUDIO)
+    play_audio(ASK_AUDIO, ASK_AUDIO_MP3)
     ans = listen(ANSWER_WAIT)             # stub: type yes/no in the terminal, Enter = silence
     if ans == "yes":
         print("[demo] answer: OK")
