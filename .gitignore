@@ -150,6 +150,7 @@ activemq-data/
 *.sage.py
 
 # Environments
+vision/.env
 .env
 .envrc
 .venv
@@ -224,11 +225,10 @@ __marimo__/
 
 # project
 *.jpg
-.env
+vision/.env
 
 #vision
 *.pt
 *_ncnn_model/
 .idea/
 vision/debug/
-vision/voice_test.py
