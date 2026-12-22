@@ -1,12 +1,13 @@
-
 import statistics
+import sys
 import time
+from pathlib import Path
 import numpy as np
 from drive_hybrid import px, cam, obstacle_confirmed
 from search import frame_angle
-from vision_stub import detect_person          # later: from vision import detect_person
-from move_log import logged_drive, undo_moves
-from wellbeing import wellbeing_check
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # repo root, so vision/ is importable from motion/
+from vision.detector import detect_person      # Amit's YOLO; for marker tests: from vision_stub import detect_person
+from move_log import logged_drive
 from config import (SPEED, SETTLE, FRAME_CX, KP, MAX_STEER, PULSE, PAN_ANGLES, PAN_SETTLE, SERVO_REVERSED,
                     STEP_T, DEG_PER_PAIR, TURN_TOL, MAX_TURN_TRIES,
                     STOP_US_CM, US_READS, CENTER_TOL_PX, LYING_LOOKS, LYING_VOTES, LOST_PERSON, MAX_PULSES)
@@ -28,7 +29,7 @@ def us_distance():
         time.sleep(0.02)
     return statistics.median(ds) if ds else None
 
-## ??
+## arrived = person centered in frame AND ultrasonic <= STOP_US_CM; also returns d for logging
 def close_enough(p):
     centered = abs(p["cx"] - FRAME_CX) <= CENTER_TOL_PX
     d = us_distance()
@@ -38,7 +39,7 @@ def close_enough(p):
 def steer_for(cx):
     return float(np.clip(KP * (cx - FRAME_CX), -MAX_STEER, MAX_STEER))
 
-##TEMPORARY - placeholder until Amit's detection is merged.""
+## vote over LYING_LOOKS frames: lying in >= LYING_VOTES of them -> last detection, else None
 def confirm_lying():
     votes, last = 0, None
     for _ in range(LYING_LOOKS):
@@ -132,28 +133,10 @@ def approach_pulse(log):
     return "lost"
 
 
-# the whole branch 
-def handle_fallen_person(bearing):
-    log = []
-    faced = face_person(log, bearing)
-    if faced != "aligned":
-        print(f"[person] could not face the person ({faced})")
-        undo_moves(log)
-        return faced, None
-
-    result = approach_pulse(log)
-    check = wellbeing_check(lambda: confirm_lying() is not None) if result == "arrived" else None
-    print(f"[person] approach={result} check={check} - going back ({len(log)} moves)")
-    undo_moves(log)
-    return result, check
-
-
+# quick test: scan only (the full branch now lives in fsm.py)
 if __name__ == "__main__":
     try:
-        b = scan_for_person()
-        print("bearing:", b)
-        if b is not None:
-            print("result:", handle_fallen_person(b))
+        print("bearing:", scan_for_person())
     finally:
         px.stop()
         px.set_dir_servo_angle(0)
