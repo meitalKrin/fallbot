@@ -2,15 +2,16 @@ import statistics
 import sys
 import time
 from pathlib import Path
+import cv2
 import numpy as np
 from drive_hybrid import px, cam, obstacle_confirmed
 from search import frame_angle
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # repo root, so vision/ is importable from motion/
-from vision.detector import detect_person      # Amit's YOLO; for marker tests: from vision_stub import detect_person
+from vision.detector import detect_person as yolo_detect      # Amit's YOLO; for marker tests: from vision_stub import detect_person as yolo_detect
 from move_log import logged_drive
 from config import (SPEED, SETTLE, FRAME_CX, KP, MAX_STEER, PULSE, PAN_ANGLES, PAN_SETTLE, SERVO_REVERSED,
                     STEP_T, DEG_PER_PAIR, TURN_TOL, MAX_TURN_TRIES,
-                    STOP_US_CM, US_READS, CENTER_TOL_PX, LYING_LOOKS, LYING_VOTES, LOST_PERSON, MAX_PULSES)
+                    STOP_US_CM, US_READS, EDGE_PX, FRAME_W, LYING_LOOKS, LYING_VOTES, LOST_PERSON, MAX_PULSES)
 
 
 #  seeing  same trick as look_stationary
@@ -18,6 +19,59 @@ def grab_frame():
     time.sleep(SETTLE)
     cam.capture_array()
     return cam.capture_array()
+
+# ---- rotations: up close YOLO often loses a lying person, but finds them when the image is
+# ---- turned by 90 deg. Taken from Amit's demo/demo_fall.py (tested on the robot).
+ROTATIONS = [None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE]
+ROTATION_NAMES = ["0", "90cw", "90ccw"]
+FRAME_H = 480
+
+
+## box found in a rotated image -> the same box in the normal 640x480 image
+def unrotate_box(box, rot):
+    x1, y1, x2, y2 = box
+    if rot == 1:                                   # 90cw:  (x', y') = (H - y, x)
+        return (y1, FRAME_H - x2, y2, FRAME_H - x1)
+    if rot == 2:                                   # 90ccw: (x', y') = (y, W - x)
+        return (FRAME_W - y2, x1, FRAME_W - y1, x2)
+    return box
+
+
+## where to steer: box centre, but if ONE side edge cuts the box the rest of the body is
+## beyond that edge -> aim at the edge
+def aim_x(box):
+    x1, _, x2, _ = box
+    left, right = x1 <= EDGE_PX, x2 >= FRAME_W - EDGE_PX
+    if left and not right:
+        return x1
+    if right and not left:
+        return x2
+    return (x1 + x2) / 2
+
+
+## everyone YOLO sees, in normal camera coordinates and with a real-world "lying" flag
+def detect_all(frame, rot=0):
+    img = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)   # the Pi camera array is R,G,B; YOLO wants B,G,R
+    if ROTATIONS[rot] is not None:
+        img = cv2.rotate(img, ROTATIONS[rot])
+    best = yolo_detect(img)
+    if best is None:
+        return []
+    people = []
+    for q in best.get("all", [best]):
+        box = unrotate_box(q["box"], rot)
+        lying = q["lying"] if rot == 0 else not q["lying"]   # upright in a 90 deg image = lying
+        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot})
+    return people
+
+
+## the one to drive to: lying first, then the biggest box. None if the list is empty
+def pick(people):
+    def key(q):
+        x1, y1, x2, y2 = q["box"]
+        return q["lying"], (x2 - x1) * (y2 - y1)
+    return max(people, key=key, default=None)
+
 
 ## check distance from obj
 def us_distance():
@@ -29,28 +83,50 @@ def us_distance():
         time.sleep(0.02)
     return statistics.median(ds) if ds else None
 
-## arrived = person centered in frame AND ultrasonic <= STOP_US_CM; also returns d for logging
+## arrived = facing the person (image centre is inside the box) AND ultrasonic <= STOP_US_CM.
+## not "box centre near image centre": up close the frame edge cuts the box, so its centre moves
 def close_enough(p):
-    centered = abs(p["cx"] - FRAME_CX) <= CENTER_TOL_PX
+    x1, _, x2, _ = p["box"]
     d = us_distance()
-    return (centered and d is not None and d <= STOP_US_CM), d
+    return (x1 <= FRAME_CX <= x2 and d is not None and d <= STOP_US_CM), d
 
-##??
+## x pixel -> steering angle
 def steer_for(cx):
     return float(np.clip(KP * (cx - FRAME_CX), -MAX_STEER, MAX_STEER))
 
-## vote over LYING_LOOKS frames: lying in >= LYING_VOTES of them -> last detection, else None
-def confirm_lying():
+## vote over LYING_LOOKS frames, >= LYING_VOTES must agree. returns the last detection or None
+## any_pose=False: only a lying person counts. any_pose=True: any person counts
+def confirm_person(any_pose=False):
     votes, last = 0, None
     for _ in range(LYING_LOOKS):
-        p = detect_person(grab_frame())
-        if p is not None and p["lying"]:
+        p = pick(detect_all(grab_frame()))
+        if p is not None and (p["lying"] or any_pose):
             votes += 1
             last = p
     return last if votes >= LYING_VOTES else None
 
+
+## "lying" / "up" / "unknown". "unknown" = nobody seen, which is NOT the same as "got up"
+def person_pose():
+    standing = 0
+    for rot in range(len(ROTATIONS)):
+        lying = 0
+        for _ in range(LYING_LOOKS):
+            p = pick(detect_all(grab_frame(), rot))
+            if p is None:
+                continue
+            if p["lying"]:
+                lying += 1
+            elif rot == 0:
+                standing += 1
+        print(f"[pose] rot={ROTATION_NAMES[rot]}: {lying}/{LYING_LOOKS} lying")
+        if lying >= LYING_VOTES:
+            return "lying"
+    return "up" if standing >= LYING_VOTES else "unknown"
+
+
 #  seeing  same trick as scan_with_pan
-def scan_for_person():
+def scan_people(any_pose):
     try:
         for pan in PAN_ANGLES:
             if SERVO_REVERSED:
@@ -58,17 +134,27 @@ def scan_for_person():
             else:
                 px.set_cam_pan_angle(pan)
             time.sleep(PAN_SETTLE)                 # let the servo arrive
-            p = confirm_lying()                    # detect a lying person
+            p = confirm_person(any_pose)
             if p is None:
-                print(f"[person-scan] pan={pan:+d}: nobody lying")
+                print(f"[person-scan] pan={pan:+d}: nobody")
                 continue
-            bearing = pan + frame_angle(p["cx"])
-            print(f"[person-scan] pan={pan:+d}: lying person cx={p['cx']:.0f} -> bearing {bearing:+.1f} deg")
+            bearing = pan + frame_angle(p["aim"])
+            print(f"[person-scan] pan={pan:+d}: lying={p['lying']} aim={p['aim']:.0f} -> bearing {bearing:+.1f} deg")
             return bearing
         return None
     finally:
         px.set_cam_pan_angle(0)
         time.sleep(PAN_SETTLE)
+
+
+## patrol scan: only a lying person counts. returns the bearing or None
+def scan_for_person():
+    return scan_people(any_pose=False)
+
+
+## re-scan after a turn: we already know someone is lying here, so any person box is good enough
+def rescan():
+    return scan_people(any_pose=True)
 
 
 # Turn in place to face the person (same logic as turn_in_place in search.py)
@@ -86,7 +172,7 @@ def face_person(log, bearing):
             logged_drive(log, +SPEED, direction * MAX_STEER, STEP_T)
             logged_drive(log, -SPEED, -direction * MAX_STEER, STEP_T)
         px.set_dir_servo_angle(0)
-        bearing = scan_for_person()
+        bearing = rescan()
         if bearing is None:
             return "not_found"
     if abs(bearing) <= TURN_TOL:              
@@ -94,27 +180,43 @@ def face_person(log, bearing):
     return "need_turn"
 
 #  seeing  same trick as look_stationary
-def look_person():
+def look_person(rot=0):
     time.sleep(SETTLE)
     grab_frame()                      # stale frame from before stop() -> throw away
-    return detect_person(grab_frame())
+    return pick(detect_all(grab_frame(), rot))
 
-## pulse form hybride addpted with claude to log movment
+
+## lost the person: try every rotation once
+def rotation_check():
+    for rot in range(len(ROTATIONS)):
+        p = look_person(rot)
+        if p is not None:
+            print(f"[pulse-p] found again at rot={ROTATION_NAMES[rot]}")
+            return p
+    return None
+
+
+## drive to the person in pulses, every move is logged
+## returns "arrived" / "lost" / "obstacle" / "max_pulses"
 def approach_pulse(log):
     lost = 0
+    rot = 0                           # the rotation that currently works
     for _ in range(MAX_PULSES):
         #  LOOK (stopped)
-        p = look_person()
+        p = look_person(rot)
         if p is None:
             lost += 1
             print(f"[pulse-p] miss {lost}/{LOST_PERSON}")
-            if lost >= LOST_PERSON:
+            if lost < LOST_PERSON:
+                continue              # robot is stopped -> safe to just look again
+            p = rotation_check()
+            if p is None:
                 return "lost"
-            continue                  # robot is stopped -> safe to just look again
+            rot = p["rot"]
 
         lost = 0
         arrived, d = close_enough(p)
-        print(f"[pulse-p] cx={p['cx']:.0f} us={'-' if d is None else f'{d:.0f}'}cm (stop at {STOP_US_CM})")
+        print(f"[pulse-p] aim={p['aim']:.0f} us={'-' if d is None else f'{d:.0f}'}cm (stop at {STOP_US_CM})")
 
         # ARRIVED
         if arrived:
@@ -128,12 +230,12 @@ def approach_pulse(log):
             return "obstacle"
 
         # MOVE: steer + one pulse + stop (logged)
-        logged_drive(log, SPEED, steer_for(p["cx"]), PULSE)
+        logged_drive(log, SPEED, steer_for(p["aim"]), PULSE)
 
-    return "lost"
+    return "max_pulses"
 
 
-# quick test: scan only (the full branch now lives in fsm.py)
+# quick test: scan only (the full branch now lives in sm.py)
 if __name__ == "__main__":
     try:
         print("bearing:", scan_for_person())

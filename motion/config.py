@@ -1,5 +1,3 @@
-
-
 # camera / image 
 FRAME_CX = 320 #  image center 
 FRAME_W    = 640                 # image width in pixels
@@ -42,22 +40,21 @@ MAX_OBSTACLE_TRIES = 3      # fail obstacles in a row  = "stuck"
 MAX_LAPS = 2                # רק לבדיקות
 MAX_LOST_TRIES = 2
 
-#fallen person (person.py) 
-PERSON_ID = 9              #רק לבדיקות
+
 
 #  person: when to stop next to the person: ULTRASONIC 
 STOP_US_CM = 120           # stop when the ultrasonic reads <= this (design: 1-1.5 m)
 US_READS = 5               # checks the median ignores a single spike
 CENTER_TOL_PX = 60         # person cx must be within +-this of the image centre (320)
                            
-## רק בדיקות כרגע
-#  person seeing רק בדיקות
+#  person seeing  
 LYING_LOOKS = 5            # still frames per "is someone lying there?" check
 LYING_VOTES = 3            # of them must say lying
 
 #  person approach (pulse-and-look)
 LOST_PERSON = 3            # misses in a row give up ("lost")
-MAX_PULSES = 25            # safety cap ~9 cm per pulse 2.3 m max
+MAX_PULSES = 40            # safety cap: ~9 cm per pulse -> 3.6 m of driving
+EDGE_PX = 8                # a box this close to the left/right frame edge is cut by it
 
 # wellbeing (wellbeing.py), seconds
 FAST_TEST = True           # True: every timer below / 10, for testing at the desk
@@ -65,9 +62,13 @@ ANSWER_WAIT = 10           # wait for "are you ok?" answer
 RECHECK_EVERY = 30         # person said ok but still lying: ask again every
 GET_UP_LIMIT = 300         # said ok but still down after this -> alert
 REASSURE_EVERY = 60        # after an alert: "help is coming" every
+REALERT_EVERY = 600        # sm.py: alerted and still lying after this -> alert again
+MAX_ALERTS = 3             # sm.py: alerts per fall
+CLEAR_AFTER = 300          # sm.py: after an alert, nobody seen for this long -> back to patrol
 
 if FAST_TEST:
     RECHECK_EVERY /= 10
     GET_UP_LIMIT /= 10
     REASSURE_EVERY /= 10
-
+    REALERT_EVERY /= 10
+    CLEAR_AFTER /= 10
