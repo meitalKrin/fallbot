@@ -61,7 +61,8 @@ def detect_all(frame, rot=0):
     for q in best.get("all", [best]):
         box = unrotate_box(q["box"], rot)
         lying = q["lying"] if rot == 0 else not q["lying"]   # upright in a 90 deg image = lying
-        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot})
+        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot,
+                       "seg": q.get("seg", "-")})
     return people
 
 
@@ -110,16 +111,19 @@ def confirm_person(any_pose=False):
 def person_pose():
     standing = 0
     for rot in range(len(ROTATIONS)):
-        lying = 0
+        lying, segs = 0, []
         for _ in range(LYING_LOOKS):
             p = pick(detect_all(grab_frame(), rot))
             if p is None:
                 continue
-            if p["lying"]:
-                lying += 1
-            elif rot == 0:
+            segs.append(p["seg"])
+            if rot == 0 and not p["lying"]:
                 standing += 1
-        print(f"[pose] rot={ROTATION_NAMES[rot]}: {lying}/{LYING_LOOKS} lying")
+            elif p["lying"] and (rot == 0 or p["seg"] != "-"):
+                # rotated + seg "-" = no body angle, only the box shape: up close that is a
+                # guess, and flipping it called a standing person "lying"
+                lying += 1
+        print(f"[pose] rot={ROTATION_NAMES[rot]}: {lying}/{LYING_LOOKS} lying, standing={standing}, seg={segs}")
         if lying >= LYING_VOTES:
             return "lying"
     return "up" if standing >= LYING_VOTES else "unknown"
