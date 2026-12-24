@@ -43,8 +43,9 @@ def find_marker(gray, target_id):  # return corners (4x2) of the marker with thi
     corners, marker_ids, _ = det.detectMarkers(gray)  # returns 3 values: corners, ids, rejected
     if marker_ids is None:                             # no markers in frame at all
         return None
+    marker_ids = marker_ids.reshape(-1)                # OpenCV 4 gives (N,1), OpenCV 5 gives (N,) -> always (N,)
     for k in range(len(marker_ids)):
-        if marker_ids[k][0] == target_id:
+        if marker_ids[k] == target_id:
             return corners[k][0]
     return None
 
