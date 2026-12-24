@@ -38,7 +38,9 @@ import person                                          # imports drive_hybrid ->
 from drive_hybrid import px, cam, obstacle_confirmed
 from move_log import logged_drive, undo_moves
 from search import frame_angle
-from speech_stub import ask, listen
+from speech_stub import ask
+from audio.speech import listen
+from audio.call import alert
 from config import (SPEED, PULSE, STOP_US_CM, LOST_PERSON, MAX_PULSES, ANSWER_WAIT,
                     PAN_ANGLES, PAN_SETTLE, SERVO_REVERSED, LYING_LOOKS, LYING_VOTES)
 
@@ -261,6 +263,8 @@ def still_lying():
 # TEMPORARY: play the recorded question through the robot HAT speaker
 # tested on the robot: pygame stays silent, aplay works; the amp needs robot_hat's enable_speaker (run with sudo)
 ASK_AUDIO = ROOT / "audio" / "ask_moti.wav"
+UNCLEAR_AUDIO = ROOT / "audio" / "unclear_moti.wav"
+UNCLEAR_AUDIO_MP3 = ROOT / "audio" / "unclear_moti.mp3"
 ASK_AUDIO_MP3 = ROOT / "audio" / "ask_moti.mp3"
 
 
@@ -284,12 +288,17 @@ def ask_once():
     ask("Are you okay? (yes/no)")
     play_audio(ASK_AUDIO, ASK_AUDIO_MP3)
     ans = listen(ANSWER_WAIT)             # stub: type yes/no in the terminal, Enter = silence
+    if ans == "unclear":
+        play_audio(UNCLEAR_AUDIO,UNCLEAR_AUDIO_MP3)
+        ans = listen(ANSWER_WAIT)
     if ans == "yes":
         print("[demo] answer: OK")
     elif ans == "no":
-        print("[demo] answer: NOT OK  (real robot would alert family here)")
+        print("[demo] answer: NOT OK")
+        alert("said not ok")
     else:
-        print("[demo] no answer       (real robot would alert family here)")
+        print("[demo] no answer")
+        alert("no answer")
     return ans
 
 

@@ -1,2 +1,5 @@
 twilio
 python-dotenv
+SpeechRecognition
+sounddevice
+numpy
