@@ -51,6 +51,10 @@ CENTER_TOL_PX = 60         # person cx must be within +-this of the image centre
 #  person seeing  
 LYING_LOOKS = 5            # still frames per "is someone lying there?" check
 LYING_VOTES = 3            # of them must say lying
+# patrol scan only: how sure we must be before we call something a fallen person (a table was, 31 Dec).
+# first guesses! tune them by the "rejected" / "lying=True" lines in the log
+LYING_MIN_CONF = 0.5       # YOLO confidence of the box
+LYING_MIN_KPS = 5          # visible body points (shoulders, hips, knees...)
 
 #  person approach (pulse-and-look)
 LOST_PERSON = 3            # misses in a row give up ("lost")

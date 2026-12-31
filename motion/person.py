@@ -11,7 +11,7 @@ from vision.detector import detect_person as yolo_detect      # Amit's YOLO
 from move_log import logged_drive
 from config import (SPEED, SETTLE, FRAME_CX, KP, MAX_STEER, PULSE, PAN_ANGLES, PAN_SETTLE, SERVO_REVERSED,
                     STEP_T, DEG_PER_PAIR, TURN_TOL, MAX_TURN_TRIES,
-                    STOP_US_CM, US_READS, EDGE_PX, FRAME_W, LYING_LOOKS, LYING_VOTES, LOST_PERSON, MAX_PULSES)
+                    STOP_US_CM, US_READS, EDGE_PX, FRAME_W, LYING_LOOKS, LYING_VOTES, LYING_MIN_CONF, LYING_MIN_KPS, LOST_PERSON, MAX_PULSES)
 
 
 #  seeing  same trick as look_stationary
@@ -67,7 +67,8 @@ def detect_all(frame, rot=0):
             # upright in a 90 deg image = lying. seg "-" = no body angle, only the box shape: up close
             # that is a guess, and flipping it called a standing person "lying"
             lying = not q["lying"] and seg != "-"
-        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot, "seg": seg})
+        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot, "seg": seg,
+                       "conf": q.get("conf", 0.0), "kps": q.get("kps", 0)})
     return people
 
 
@@ -100,11 +101,45 @@ def close_enough(p):
 def steer_for(cx):
     return float(np.clip(KP * (cx - FRAME_CX), -MAX_STEER, MAX_STEER))
 
+def describe(p):
+    return f"lying={p['lying']} conf={p['conf']:.2f} kps={p['kps']} seg={p['seg']} rot={ROTATION_NAMES[p['rot']]}"
+
+
+## is this really a fallen person? furniture gives a low confidence, few body points, or no body
+## angle at all (seg "-": only a wide box, and a table is a wide box too)
+def surely_lying(p):
+    return (p["lying"] and p["seg"] != "-"
+            and p["conf"] >= LYING_MIN_CONF and p["kps"] >= LYING_MIN_KPS)
+
+
+## picture of what we decided is a fallen person, to check afterwards if it was one
+## vision/debug/ is in .gitignore, so these stay on the robot
+def save_picture(frame, p):
+    try:
+        folder = Path(__file__).resolve().parent.parent / "vision" / "debug"
+        folder.mkdir(exist_ok=True)
+        img = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+        x1, y1, x2, y2 = [int(v) for v in p["box"]]
+        cv2.rectangle(img, (x1, y1), (x2, y2), (0, 0, 255), 3)
+        cv2.putText(img, describe(p), (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
+        name = folder / f"fall_{time.strftime('%Y%m%d_%H%M%S')}.jpg"
+        cv2.imwrite(str(name), img)
+        print(f"[person-scan] picture: {name}")
+    except Exception as e:                            # a full disk must not stop the robot
+        print(f"[person-scan] picture not saved: {e!r}")
+
+
 ## one frame, tried in every rotation until one of them shows the person
 def look_in_rotations(frame, any_pose):
     for rot in range(len(ROTATIONS)):
-        p = pick(detect_all(frame, rot))
-        if p is not None and (p["lying"] or any_pose):
+        people = detect_all(frame, rot)
+        if not any_pose:
+            for q in people:
+                if q["lying"] and not surely_lying(q):
+                    print(f"[person-scan] rejected: {describe(q)}")
+            people = [q for q in people if surely_lying(q)]
+        p = pick(people)
+        if p is not None:
             return p
     return None
 
@@ -115,10 +150,13 @@ def look_in_rotations(frame, any_pose):
 def confirm_person(any_pose=False):
     votes = 0
     for left in range(LYING_LOOKS - 1, -1, -1):       # left = frames still to come after this one
-        p = look_in_rotations(grab_frame(), any_pose)
+        frame = grab_frame()
+        p = look_in_rotations(frame, any_pose)
         if p is not None:
             votes += 1
             if votes >= LYING_VOTES:
+                if not any_pose:
+                    save_picture(frame, p)
                 return p
         if votes + left < LYING_VOTES:
             return None
@@ -159,7 +197,7 @@ def scan_people(any_pose):
                 print(f"[person-scan] pan={pan:+d}: nobody")
                 continue
             bearing = pan + frame_angle(p["aim"])
-            print(f"[person-scan] pan={pan:+d}: lying={p['lying']} aim={p['aim']:.0f} -> bearing {bearing:+.1f} deg")
+            print(f"[person-scan] pan={pan:+d}: {describe(p)} aim={p['aim']:.0f} -> bearing {bearing:+.1f} deg")
             return bearing
         return None
     finally:

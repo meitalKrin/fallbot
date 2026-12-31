@@ -14,14 +14,18 @@ from person import face_person, approach_pulse, person_pose
 # The only way out of the program is Ctrl+C (or MAX_LAPS in config.py, for tests).
 
 
-## ask and wait for an answer. "unclear" -> asks once more. returns "yes" / "no" / None
+## ask and wait for an answer. anything but yes / no -> asks once more: Google sometimes hears
+## nothing although the person did answer. returns "yes" / "no" / None
 def question(text):
     ask(text)
     ans = listen(ANSWER_WAIT)
     if ans == "unclear":
         ask("I did not understand. Are you okay?", "unclear")
         ans = listen(ANSWER_WAIT)
-    return ans if ans in ("yes", "no") else None     # unclear twice = like no answer
+    elif ans is None:
+        ask(text)
+        ans = listen(ANSWER_WAIT)
+    return ans if ans in ("yes", "no") else None     # twice without an answer = no answer
 
 
 def run():
@@ -73,7 +77,7 @@ def run():
                 print(f"[fsm] approach -> {r}")
                 state = "CHECK"                  # could not get close -> still ask, from here
 
-            case "CHECK":                        # ANSWER_WAIT (10 s) to answer
+            case "CHECK":                        # two tries of ANSWER_WAIT (10 s) to answer
                 ans = question("Hello, I saw that you fell. Are you okay?")
                 if ans == "yes":
                     t_ok = time.monotonic()
