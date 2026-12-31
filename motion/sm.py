@@ -1,25 +1,41 @@
 import time
+from config import (ANSWER_WAIT, RECHECK_EVERY, GET_UP_LIMIT, REALERT_EVERY, ALERT_RETRY, MAX_ALERTS,
+                    CLEAR_AFTER, UP_CHECKS, RECOVER_WAIT, ROUTE)
+from voice import ask, listen, alert           # first, so a missing .env stops us before the motors start
 from drive_hybrid import px, cam               # the import runs the hardware init once
-from patrol import patrol
+from patrol import patrol, people_check, find_route_marker, return_to_route
 from person import face_person, approach_pulse, person_pose
-from move_log import undo_moves
-from speech_stub import ask, listen, alert     # later: Amit's real speech + Twilio
-from config import (ANSWER_WAIT, RECHECK_EVERY, GET_UP_LIMIT,
-                    REALERT_EVERY, MAX_ALERTS, CLEAR_AFTER)
 
 # Rule: once someone was seen lying, the robot goes back to patrol only if
-#   - it sees them up, or
+#   - it sees them up, UP_CHECKS checks in a row, or
 #   - they said "yes" twice and are not seen lying, or
 #   - the family was alerted and nobody was seen for CLEAR_AFTER.
 # "I can't see them" alone is never a reason to leave without asking.
+# The only way out of the program is Ctrl+C (or MAX_LAPS in config.py, for tests).
+
+
+## ask and wait for an answer. anything but yes / no -> asks once more: Google sometimes hears
+## nothing although the person did answer. returns "yes" / "no" / None
+def question(text):
+    ask(text)
+    ans = listen(ANSWER_WAIT)
+    if ans == "unclear":
+        ask("I did not understand. Are you okay?", "unclear")
+        ans = listen(ANSWER_WAIT)
+    elif ans is None:
+        ask(text)
+        ans = listen(ANSWER_WAIT)
+    return ans if ans in ("yes", "no") else None     # twice without an answer = no answer
 
 
 def run():
     state = "PATROL"
-    i, laps, resume = 0, 0, False
+    i, laps = 0, 0
     bearing = None
     reason = None                                # why we alert
-    alerts = 0                                   # alerts sent for the current fall
+    alerts = 0                                   # alerts that got through, for the current fall
+    alert_failed = False                         # the last alert did not get through
+    ups = 0                                      # checks in a row that saw them up
     t_ok = t_alert = t_seen = 0.0                # said yes / last alert / last seen lying
     log = []
 
@@ -27,10 +43,28 @@ def run():
         print(f"[fsm] {state}")
         match state:
             case "PATROL":
-                result, bearing, i, laps = patrol(i, laps, resume)
+                result, bearing, i, laps = patrol(i, laps)
                 print(f"[fsm] patrol -> {result}")
-                alerts = 0
-                state = "PERSON" if result == "person" else "DONE"
+                alerts, alert_failed, ups = 0, False, 0
+                if result == "person":
+                    state = "PERSON"
+                elif result == "done":           # MAX_LAPS
+                    state = "DONE"
+                else:                            # "lost" / "stuck"
+                    if result == "stuck":        # this way is blocked -> try the next station
+                        i = (i + 1) % len(ROUTE)
+                    state = "RECOVER"
+
+            case "RECOVER":                      # never give up: look for a person, then for any marker
+                bearing = people_check("while lost")
+                if bearing is not None:
+                    state = "PERSON"
+                else:
+                    time.sleep(RECOVER_WAIT)
+                    found = find_route_marker(i)
+                    if found is not None:
+                        i = found
+                    state = "PATROL"             # nothing found -> patrol turns 180 and searches
 
             case "PERSON":                       # turn to face them
                 faced = face_person(log, bearing)
@@ -43,9 +77,8 @@ def run():
                 print(f"[fsm] approach -> {r}")
                 state = "CHECK"                  # could not get close -> still ask, from here
 
-            case "CHECK":                        # ANSWER_WAIT (10 s) to answer
-                ask("Hello, I saw that you fell. Are you okay?")
-                ans = listen(ANSWER_WAIT)
+            case "CHECK":                        # two tries of ANSWER_WAIT (10 s) to answer
+                ans = question("Hello, I saw that you fell. Are you okay?")
                 if ans == "yes":
                     t_ok = time.monotonic()
                     state = "WAIT_UP"
@@ -56,47 +89,54 @@ def run():
             case "WAIT_UP":                      # said yes: make sure they really get up
                 time.sleep(RECHECK_EVERY)
                 pose = person_pose()             # "lying" / "up" / "unknown"
-                print(f"[fsm] pose -> {pose}")
-                if pose == "up":
-                    state = "ROLLBACK"
+                ups = ups + 1 if pose == "up" else 0
+                print(f"[fsm] pose -> {pose} (up {ups}/{UP_CHECKS})")
+                if ups >= UP_CHECKS:
+                    state = "RETURN"
+                elif pose == "up":
+                    pass                         # looks good -> check once more
                 elif time.monotonic() - t_ok >= GET_UP_LIMIT:
                     reason = "said ok but did not get up"
                     state = "CALL"
                 else:
-                    ask("Are you still okay?")
-                    ans = listen(ANSWER_WAIT)
+                    ans = question("Are you still okay?")
                     if ans != "yes":
                         reason = "no answer on recheck" if ans is None else "said not ok on recheck"
                         state = "CALL"
                     elif pose == "unknown":      # said yes twice and not seen lying
-                        state = "ROLLBACK"
+                        state = "RETURN"
                     # else: yes but still lying -> stays in WAIT_UP until GET_UP_LIMIT
 
             case "CALL":
-                alert(reason)
-                alerts += 1
+                alert_failed = not alert(reason)
                 t_alert = t_seen = time.monotonic()
+                if not alert_failed:
+                    alerts += 1
                 state = "WAIT_VISION"
 
             case "WAIT_VISION":                  # alerted: stay with them
                 pose = person_pose()
                 now = time.monotonic()
-                print(f"[fsm] pose -> {pose}")
+                ups = ups + 1 if pose == "up" else 0
+                print(f"[fsm] pose -> {pose} (up {ups}/{UP_CHECKS})")
                 if pose == "lying":
                     t_seen = now
-                if pose == "up":
-                    state = "ROLLBACK"
+                if ups >= UP_CHECKS:
+                    state = "RETURN"
+                elif alert_failed:               # nobody knows yet -> keep trying, no limit
+                    time.sleep(ALERT_RETRY)
+                    if pose != "up":
+                        state = "CALL"
                 elif pose == "lying" and alerts < MAX_ALERTS and now - t_alert >= REALERT_EVERY:
                     reason = "still on the floor"
                     state = "CALL"
                 elif now - t_seen >= CLEAR_AFTER:
-                    state = "ROLLBACK"
+                    state = "RETURN"
                 else:
                     time.sleep(RECHECK_EVERY)    # stays in WAIT_VISION
 
-            case "ROLLBACK":                     # back to where the branch started
-                undo_moves(log)                  # also clears log
-                resume = True
+            case "RETURN":                       # back until we see a marker, then patrol from it
+                i = return_to_route(log, i)      # also clears log
                 state = "PATROL"
 
             case _:

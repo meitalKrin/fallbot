@@ -38,7 +38,6 @@ import person                                          # imports drive_hybrid ->
 from drive_hybrid import px, cam, obstacle_confirmed
 from move_log import logged_drive, undo_moves
 from search import frame_angle
-from speech_stub import ask
 from audio.speech import listen
 from audio.call import alert
 from config import (SPEED, PULSE, STOP_US_CM, LOST_PERSON, MAX_PULSES, ANSWER_WAIT,
@@ -106,7 +105,7 @@ def detect_bgr(frame, rot=0):
     Returns the BIGGEST person box in NORMAL camera coordinates with a REAL-world "lying"
     flag and an "aim" x for steering, or None."""
     # same conversion as Amit's detector.py / pi_debug.py: Pi camera array is R,G,B, YOLO wants B,G,R
-    bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    bgr = person.to_bgr(frame)
     img = bgr if ROTATIONS[rot] is None else cv2.rotate(bgr, ROTATIONS[rot])
     t = time.perf_counter()
     best = yolo_detect(img)
@@ -285,9 +284,9 @@ def play_audio(path, mp3=None):
 
 
 def ask_once():
-    ask("Are you okay? (yes/no)")
+    print("[say] Are you okay? (yes/no)")
     play_audio(ASK_AUDIO, ASK_AUDIO_MP3)
-    ans = listen(ANSWER_WAIT)             # stub: type yes/no in the terminal, Enter = silence
+    ans = listen(ANSWER_WAIT)             # microphone (audio/speech.py)
     if ans == "unclear":
         play_audio(UNCLEAR_AUDIO,UNCLEAR_AUDIO_MP3)
         ans = listen(ANSWER_WAIT)
