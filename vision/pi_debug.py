@@ -24,7 +24,7 @@ try:
     time.sleep(2)  # Allow camera to warm up
     def grab():
         # Pi camera gives R,G,B here (seen: blue skin in the video) - OpenCV/YOLO expect B,G,R
-        return cv2.cvtColor(cam.capture_array(), cv2.COLOR_RGB2BGR)
+        return cam.capture_array()
     close = cam.stop
     print("using Pi camera")
 except Exception as e:

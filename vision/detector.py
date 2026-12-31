@@ -154,7 +154,7 @@ if __name__ == "__main__":
 
         def grab():
             # Pi camera gives R,G,B here (seen: blue skin in the video) - OpenCV/YOLO expect B,G,R
-            return cv2.cvtColor(cam.capture_array(), cv2.COLOR_RGB2BGR)
+            return cam.capture_array()
 
 
         close = cam.stop
