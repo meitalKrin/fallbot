@@ -7,7 +7,7 @@ import numpy as np
 from drive_hybrid import px, cam, obstacle_confirmed
 from search import frame_angle
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # repo root, so vision/ is importable from motion/
-from vision.detector import detect_person as yolo_detect      # Amit's YOLO; for marker tests: from vision_stub import detect_person as yolo_detect
+from vision.detector import detect_person as yolo_detect      # Amit's YOLO
 from move_log import logged_drive
 from config import (SPEED, SETTLE, FRAME_CX, KP, MAX_STEER, PULSE, PAN_ANGLES, PAN_SETTLE, SERVO_REVERSED,
                     STEP_T, DEG_PER_PAIR, TURN_TOL, MAX_TURN_TRIES,
@@ -60,9 +60,14 @@ def detect_all(frame, rot=0):
     people = []
     for q in best.get("all", [best]):
         box = unrotate_box(q["box"], rot)
-        lying = q["lying"] if rot == 0 else not q["lying"]   # upright in a 90 deg image = lying
-        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot,
-                       "seg": q.get("seg", "-")})
+        seg = q.get("seg", "-")
+        if rot == 0:
+            lying = q["lying"]
+        else:
+            # upright in a 90 deg image = lying. seg "-" = no body angle, only the box shape: up close
+            # that is a guess, and flipping it called a standing person "lying"
+            lying = not q["lying"] and seg != "-"
+        people.append({"box": box, "aim": aim_x(box), "lying": lying, "rot": rot, "seg": seg})
     return people
 
 
@@ -95,16 +100,29 @@ def close_enough(p):
 def steer_for(cx):
     return float(np.clip(KP * (cx - FRAME_CX), -MAX_STEER, MAX_STEER))
 
+## one frame, tried in every rotation until one of them shows the person
+def look_in_rotations(frame, any_pose):
+    for rot in range(len(ROTATIONS)):
+        p = pick(detect_all(frame, rot))
+        if p is not None and (p["lying"] or any_pose):
+            return p
+    return None
+
+
 ## vote over LYING_LOOKS frames, >= LYING_VOTES must agree. returns the last detection or None
 ## any_pose=False: only a lying person counts. any_pose=True: any person counts
+## stops as soon as the answer is known: nobody there = 3 frames, not 5
 def confirm_person(any_pose=False):
-    votes, last = 0, None
-    for _ in range(LYING_LOOKS):
-        p = pick(detect_all(grab_frame()))
-        if p is not None and (p["lying"] or any_pose):
+    votes = 0
+    for left in range(LYING_LOOKS - 1, -1, -1):       # left = frames still to come after this one
+        p = look_in_rotations(grab_frame(), any_pose)
+        if p is not None:
             votes += 1
-            last = p
-    return last if votes >= LYING_VOTES else None
+            if votes >= LYING_VOTES:
+                return p
+        if votes + left < LYING_VOTES:
+            return None
+    return None
 
 
 ## "lying" / "up" / "unknown". "unknown" = nobody seen, which is NOT the same as "got up"
@@ -119,9 +137,7 @@ def person_pose():
             segs.append(p["seg"])
             if rot == 0 and not p["lying"]:
                 standing += 1
-            elif p["lying"] and (rot == 0 or p["seg"] != "-"):
-                # rotated + seg "-" = no body angle, only the box shape: up close that is a
-                # guess, and flipping it called a standing person "lying"
+            elif p["lying"]:
                 lying += 1
         print(f"[pose] rot={ROTATION_NAMES[rot]}: {lying}/{LYING_LOOKS} lying, standing={standing}, seg={segs}")
         if lying >= LYING_VOTES:

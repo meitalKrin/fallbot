@@ -37,9 +37,10 @@ STATION_PAUSE = 2.0         # wait at each station before the people scan
 BACK_OFF_T = 1.0            # reversing away from the marker before turning
 OBSTACLE_WAIT = 3.0         # wait before retrying after an obstacle
 MAX_OBSTACLE_TRIES = 3      # fail obstacles in a row  = "stuck"
-MAX_LAPS = 2                # רק לבדיקות
+MAX_LAPS = None             # None = patrol forever. a number = stop after that many laps (tests)
 MAX_LOST_TRIES = 2
-
+RECOVER_WAIT = 10.0         # sm.py: lost / stuck -> wait this long, then look for any marker again
+UNDO_STEP = 3               # way back to the route: undo this many moves, then look for a marker
 
 
 #  person: when to stop next to the person: ULTRASONIC 
@@ -56,19 +57,21 @@ LOST_PERSON = 3            # misses in a row give up ("lost")
 MAX_PULSES = 40            # safety cap: ~9 cm per pulse -> 3.6 m of driving
 EDGE_PX = 8                # a box this close to the left/right frame edge is cut by it
 
-# wellbeing (wellbeing.py), seconds
-FAST_TEST = True           # True: every timer below / 10, for testing at the desk
+# wellbeing (sm.py), seconds
+ALERT_CALL = False         # False: SMS only, never calls. True: phone call (audio/call.py), no SMS
+FAST_TEST = False          # True: the long timers below / 10 (not ANSWER_WAIT), for testing at the desk
 ANSWER_WAIT = 10           # wait for "are you ok?" answer
 RECHECK_EVERY = 30         # person said ok but still lying: ask again every
 GET_UP_LIMIT = 300         # said ok but still down after this -> alert
-REASSURE_EVERY = 60        # after an alert: "help is coming" every
-REALERT_EVERY = 600        # sm.py: alerted and still lying after this -> alert again
-MAX_ALERTS = 3             # sm.py: alerts per fall
-CLEAR_AFTER = 300          # sm.py: after an alert, nobody seen for this long -> back to patrol
+REALERT_EVERY = 600        # alerted and still lying after this -> alert again
+ALERT_RETRY = 15           # the alert did not get through -> try again after this
+MAX_ALERTS = 3             # alerts per fall (failed ones do not count)
+CLEAR_AFTER = 300          # after an alert, nobody seen for this long -> back to patrol
+UP_CHECKS = 2              # checks in a row that must say "up" before the robot leaves
+NET_TIMEOUT = 15           # max wait for Google / Twilio, so bad Wi-Fi cannot freeze the robot
 
 if FAST_TEST:
     RECHECK_EVERY /= 10
     GET_UP_LIMIT /= 10
-    REASSURE_EVERY /= 10
     REALERT_EVERY /= 10
     CLEAR_AFTER /= 10

@@ -38,16 +38,17 @@ det = cv2.aruco.ArucoDetector(
 ##functions
 
 
-##return marker corners
-def find_marker(gray, target_id):  # return corners (4x2) of the marker with this id, or None
+##return every marker in the frame: {id: corners (4x2)}
+def find_markers(gray):
     corners, marker_ids, _ = det.detectMarkers(gray)  # returns 3 values: corners, ids, rejected
     if marker_ids is None:                             # no markers in frame at all
-        return None
+        return {}
     marker_ids = marker_ids.reshape(-1)                # OpenCV 4 gives (N,1), OpenCV 5 gives (N,) -> always (N,)
-    for k in range(len(marker_ids)):
-        if marker_ids[k] == target_id:
-            return corners[k][0]
-    return None
+    return {int(marker_ids[k]): corners[k][0] for k in range(len(marker_ids))}
+
+##return marker corners
+def find_marker(gray, target_id):  # return corners (4x2) of the marker with this id, or None
+    return find_markers(gray).get(target_id)
 
 ##calc side ( distance from marker)
 def measure(m):
@@ -59,12 +60,16 @@ def steer_towards(cx):
     steer = float(np.clip(KP * (cx - FRAME_CX), -MAX_STEER, MAX_STEER))##math with claude in the documntion
     px.set_dir_servo_angle(steer)
     return steer
-## robot must already be stopped: wait for settle, drop one stale frame, return marker corners (4x2) or None USED IN PULSE
-def look_stationary(target_id):  
+## robot must already be stopped: wait for settle, drop one stale frame, return {id: corners} of all markers
+def look_stationary_all():
     time.sleep(SETTLE)
     cam.capture_array()
     gray = cv2.cvtColor(cam.capture_array(), cv2.COLOR_BGR2GRAY)
-    return find_marker(gray, target_id)
+    return find_markers(gray)
+
+## same, for one marker: corners (4x2) or None USED IN PULSE
+def look_stationary(target_id):
+    return look_stationary_all().get(target_id)
 
 def obstacle_confirmed(): ## run  2 times to check for an obstical  (the ultrasonic sometimes gives a “jumping” reading that isn’t real in the math doc )
     hits = 0
@@ -139,6 +144,14 @@ def approach(target_id):
             gray = cv2.cvtColor(cam.capture_array(), cv2.COLOR_BGR2GRAY)
             m =  find_marker(gray, target_id)
 
+            # OBSTACLE: checked on EVERY frame, also when the marker is not seen - someone who
+            # steps in front of the camera hides the marker. moving -> ONE reading is enough
+            d = px.ultrasonic.read()
+            if 0 < d < OBSTACLE_CM:
+                px.stop()
+                print(f"[cont] obstacle d={d:.0f} - stopping")
+                return "obstacle"
+
             if m is None:
                 lost += 1
                 if lost >= LOST_CONT:
@@ -151,8 +164,6 @@ def approach(target_id):
 
             lost = 0
             cx, side = measure(m)
-            steer_towards(cx)
-            px.forward(SPEED)
             print(f"[cont] cx={cx:.0f} side={side:.0f} dt={dt_ms:.0f}ms")
 
             # ARRIVED
@@ -161,19 +172,17 @@ def approach(target_id):
                 print(f"[cont] ARRIVED side={side:.0f}")
                 return "arrived"
 
-            # OBSTACLE: moving -> ONE reading is enough
-            d = px.ultrasonic.read()
-            if 0 < d < OBSTACLE_CM:
-                px.stop()
-                print(f"[cont] obstacle d={d} - stopping")
-                return "obstacle"
-
-
+            # too far for driving + looking together -> back to pulses
             if side < FAR_SIDE:
                 px.stop()
                 mode = "pulse"
                 t_prev = None
                 print(f"[cont] -> pulse side={side:.0f}")
+                continue
+
+            # MOVE (last, after all the checks)
+            steer_towards(cx)
+            px.forward(SPEED)
 
 
 

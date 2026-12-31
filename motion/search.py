@@ -1,7 +1,7 @@
 
 import sys
 import time
-from drive_hybrid import look_stationary, measure, px, cam
+from drive_hybrid import look_stationary, look_stationary_all, measure, px, cam
 from config import (FRAME_CX, DEG_PER_PX, SPEED, MAX_STEER, PAN_ANGLES, PAN_SETTLE, SERVO_REVERSED, STEP_T,
                     DEG_PER_PAIR, TURN_TOL, MAX_TURN_TRIES, PAUSE, HALF_TURN)
 
@@ -29,6 +29,25 @@ def scan_with_pan(target_id):
         px.set_cam_pan_angle(0)                  
         time.sleep(PAN_SETTLE)
 
+## one sweep that looks for ALL the ids together (one frame already holds every marker in it).
+## ids: best one first. the best one ends the sweep at once, otherwise the best of what was seen.
+## returns the marker id or None
+def scan_for_any(ids):
+    seen = set()
+    try:
+        for pan in PAN_ANGLES:
+            px.set_cam_pan_angle(-pan if SERVO_REVERSED else pan)
+            time.sleep(PAN_SETTLE)                 # let the servo arrive
+            seen.update(look_stationary_all())
+            if ids[0] in seen:
+                break
+    finally:
+        px.set_cam_pan_angle(0)
+        time.sleep(PAN_SETTLE)
+    best = next((k for k in ids if k in seen), None)
+    print(f"[scan] looking for {ids}: seen {sorted(seen)} -> {best}")
+    return best
+
 ## basic drive func
 def drive(speed, steer, duration):
     px.set_dir_servo_angle(steer)
@@ -43,12 +62,14 @@ def n_point_pairs(pairs, step_t, direction):
     px.set_dir_servo_angle(0)
 ## added alignment fix with claude 
 def turn_in_place(target_id):
-    for attempt  in range(MAX_TURN_TRIES):
+    for attempt  in range(MAX_TURN_TRIES + 1):   # +1: the last round only checks the last turn
         bearing = scan_with_pan(target_id)
         if bearing is None:
             return  "not_found"
         if abs(bearing)  <= TURN_TOL:
             return "aligned"
+        if attempt == MAX_TURN_TRIES:
+            break
         if bearing > 0:
             side, direction = "R", +1
         else:
